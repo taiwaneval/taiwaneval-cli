@@ -8,11 +8,14 @@ project. Use a fresh environment so its `taiwaneval` command has no conflicts.
 
 Use Python 3.12 (tested), Git and network access to GitHub. The CLI fetches
 each public dataset at a fixed commit in a temporary directory on every run.
-The Context extra installs its Python runner from the same pinned commit.
+The Context extra requires the context-tw 1.1.0 runner. Dataset files still
+come from the pinned public repositories. Create a clean environment first.
 
 ```sh
 python3.12 -m venv .venv
 . .venv/bin/activate
+# Only needed before context-tw 1.1.0 is available on PyPI
+python -m pip install 'context-tw @ git+https://github.com/taiwaneval/context-tw.git@40f61d78be33b7b8acae08e8479f100ef4784a22'
 python -m pip install '.[all]'
 taiwaneval eval --help
 ```
