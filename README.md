@@ -1,0 +1,167 @@
+# TaiwanEval CLI
+
+Run the public LaborCalc-TW, AdminCalc-TW and Context-TW splits against your
+own OpenAI-compatible chat endpoint. This directory is a standalone Python
+project. Use a fresh environment so its `taiwaneval` command has no conflicts.
+
+## Install from this directory
+
+Use Python 3.12 (tested), Git and network access to GitHub. The CLI fetches
+each public dataset at a fixed commit in a temporary directory on every run.
+The Context extra installs its Python runner from the same pinned commit.
+
+```sh
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install '.[all]'
+taiwaneval eval --help
+```
+
+Use `.[calc]` for either or both Calc datasets, `.[context]` for Context
+without Inspect AI, or `.` for argument parsing and help only.
+When upgrading, reinstall the selected extra so the runner matches the dataset revision.
+
+## Evaluate
+
+Set TARGET_API_KEY in your environment if authentication is required.
+Omit `--api-key-env TARGET_API_KEY` for a local server without authentication.
+Supply the base URL up to, but excluding, `/chat/completions`. Use the exact
+served model ID and its base vendor. Use `other` for an unlisted vendor.
+
+```sh
+taiwaneval eval --model my-model --target-vendor other \
+  --base-url http://127.0.0.1:8000/v1 --api-key-env TARGET_API_KEY \
+  --dataset laborcalc-tw,admincalc-tw --output-dir runs/first
+```
+
+Select a single dataset by name or join distinct names with commas.
+For a connectivity check add `--calc-limit 1` to run one item per Calc family.
+A partial Calc run has no headline score and returns status 1. Choose a fresh
+output directory for each run.
+
+### Rerun specific Calc items
+
+Copy full `item_id` values from `items.csv`. A number such as `0022` can occur
+in multiple families. Repeat `--calc-sample-id` or separate IDs with commas.
+
+```sh
+taiwaneval eval --model my-model --target-vendor other \
+  --base-url http://127.0.0.1:8000/v1 --api-key-env TARGET_API_KEY \
+  --dataset laborcalc-tw,admincalc-tw --output-dir runs/recheck \
+  --calc-sample-id annual_leave_days/2026Q4/public/0022,overtime_pay/2026Q4/public/0059 \
+  --calc-sample-id minguo_year/admincalc-2026Q4/public/0001
+```
+
+Supply at least one ID per selected dataset. The CLI checks all IDs against
+the pinned public splits before calling the model. Unknown, empty and duplicate
+IDs are rejected. Omit `--calc-limit` and run Context-TW separately.
+Only selected items run. Each dataset's `result.json` records its own IDs in
+`sampling.sample_ids`. Partial runs retain the full denominator and return
+status 1. Check `items.csv` for individual results.
+
+### Calc thinking settings
+
+`--calc-thinking` applies to both Calc datasets and leaves Context-TW unchanged.
+The default (`default`) sends no thinking override. Choose a preset supported
+by your endpoint. The CLI records the requested preset in `sampling.thinking`
+in each Calc `result.json`. The endpoint may ignore or reject unsupported settings.
+
+| Endpoint | Presets |
+| --- | --- |
+| Chat templates supporting `enable_thinking` (e.g. vLLM) | `enable`, `disable` |
+| DashScope compatible mode | `enable_dashscope`, `disable_dashscope` |
+| OpenRouter | `max_openrouter`, `disable_openrouter` |
+| OpenRouter GPT-OSS with FP4 routing and no fallback | `high_openrouter_mxfp4` |
+
+For example, to match the thinking request and output budget of the Flint 1.1
+Calc runs, add `--calc-thinking max_openrouter --calc-max-tokens 65536` to the
+command above and use the corresponding OpenRouter endpoint and model.
+`--calc-max-tokens` limits generation independently of the thinking preset.
+The prompt still asks for a direct integer answer.
+
+### Include Context-TW
+
+Copy the [public panel example](https://github.com/taiwaneval/context-tw/blob/40f61d78be33b7b8acae08e8479f100ef4784a22/examples/judges.example.json)
+to judges.json. Set each judge's base_url and api_key_env and export the
+named variables. Keep secrets out of URLs, files and command arguments.
+Official reasoning judges use chat_completions. Decision judges require
+systemone_decisions. Follow the [vendor substitution rules](https://github.com/taiwaneval/context-tw/tree/40f61d78be33b7b8acae08e8479f100ef4784a22#vendor-substitution---target-vendor)
+when a judge shares the target vendor. For three alternative chat judges
+use mode `custom_judges` and three distinct judge IDs. **Custom panel scores
+cannot be compared directly with official Context-TW scores.**
+
+Verify that hidden geolocation is disabled before passing the flag below.
+The public prompts go to your target and Context answers go to the configured
+judges. Check permissions, retention and cost before running. A full Context
+run uses 285 items and three votes per successful response, plus possible retries.
+
+Pick the Context mode that matches your model. The budget counts reasoning
+tokens too, so a reasoning model in `direct` mode can run out before it answers.
+
+| Flag | Use for | Default budget |
+|---|---|---:|
+| `--context-answer-mode direct` (default) | Models that answer without reasoning | 2,048 |
+| `--context-answer-mode max` | Reasoning models | 8,192 |
+| `--context-answer-mode cot` | Models that write out their reasoning | 8,192 |
+
+The released Context-TW 1.1 results use these same budgets. The mode is recorded
+in `sampling` and sets the budget. It does not turn reasoning on at your endpoint
+or change the prompt. Override the budget with `--context-max-tokens N`. Answers cut off
+by the budget have `finish_reason` `length` in `raw_predictions.jsonl`, and an
+empty answer scores as wrong. These options leave Calc unchanged.
+
+```sh
+taiwaneval eval --model my-model --target-vendor other \
+  --base-url http://127.0.0.1:8000/v1 --api-key-env TARGET_API_KEY \
+  --dataset context-tw,laborcalc-tw,admincalc-tw --output-dir runs/second \
+  --panel-config judges.json --geo-off-verified
+```
+
+## Interpret the output
+
+Each dataset writes its own `<output-dir>/<dataset>/result.json` (schema 1.0).
+Exit 0 means all selected datasets returned scores without incomplete items.
+Exit 1 indicates incomplete results or a dataset failure. An unavailable judge
+key stops Context before generation and leaves Calc runnable. Invalid shared
+arguments exit 2. Keep output private. Logs can contain prompts and responses.
+
+- [LaborCalc](https://github.com/taiwaneval/laborcalc-tw/tree/878718ba7ef95f34ba9a0c1488e97d54f5f89bb9)
+  and [AdminCalc](https://github.com/taiwaneval/admincalc-tw/tree/9031e750fbc850cba69622d74c70b6161c58e225)
+  use Inspect AI, direct answers, temperature zero and the requested thinking preset.
+  Score is the official public split fraction from aggregate.py with logs as
+  its only source. The denominator separates expected, observed, scored and
+  control counts. The CLI checks terminal responses for explicit provider
+  errors (including HTTP 200 with `finish_reason: "error"`) before integer
+  scoring. These samples have no Inspect score. In `items.csv`, `correct`
+  is blank for errors, and `error` is `provider_error` or `sample_error`.
+  Ordinary wrong answers have `correct=0` and no error. Truncation alone
+  does not signal a provider error.
+  Official aggregation keeps failed samples in the denominator with zero
+  credit. `provider_error_count` counts explicit provider response errors
+  within `incomplete_count`, which also includes other errors and missing
+  items. Any sample error sets `complete=false` and exit status 1.
+  CI and baseline are
+  null and judge_panel_status is not_applicable. Inspect logs, index.json and
+  items.csv accompany each result.
+- Context-TW reports the raw L1 mean multiplied by 100 in `score` (−100 to
+  +100). `ci_95` applies to this raw score. The index value in
+  `scores_by_level.index_score_scheme_iii` is `max(0, score)` (0 to 100).
+  For example, a raw score of −10 gives an index value of 0. If no L1 items
+  can be scored, both values are `null`. Check `denominator` and
+  `incomplete_count` for coverage. Keep the raw predictions, verdicts,
+  scored items and report together.
+
+Scores across datasets measure different tasks.
+
+## Verify
+
+Run `python -m unittest discover -s tests` for offline checks.
+Run `sh tests/extras.sh` with uv to test isolated installs. With all extras,
+`PUBLIC_TESTS=1 python -m unittest discover -s tests` downloads the public
+repositories and uses a synthetic loopback endpoint for all model calls.
+Its scores test plumbing only.
+
+## License
+
+The CLI is distributed under the [MIT License](LICENSE). Each dataset and
+dependency retains its own license.

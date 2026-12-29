@@ -1,0 +1,26 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "taiwaneval-cli"
+version = "0.1.0"
+requires-python = ">=3.11"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = []
+
+[project.optional-dependencies]
+calc = ["inspect-ai==0.3.277", "openai==3.26.1", "PyYAML==6.0.3", "agent-client-protocol==0.12.1"]
+context = ["certifi>=2024.7.4", "context-tw @ git+https://github.com/taiwaneval/context-tw.git@40f61d78be33b7b8acae08e8479f100ef4784a22"]
+all = ["taiwaneval-cli[calc,context]"]
+
+[project.scripts]
+taiwaneval = "taiwaneval_cli:main"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.sdist]
+include = ["/taiwaneval_cli", "/tests", "/README.md", "/pyproject.toml"]
