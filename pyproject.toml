@@ -5,6 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "taiwaneval-cli"
 version = "0.1.0"
+description = "Evaluate OpenAI-compatible endpoints on public TaiwanEval datasets."
 requires-python = ">=3.11"
 readme = "README.md"
 license = "MIT"
@@ -13,14 +14,15 @@ dependencies = []
 
 [project.optional-dependencies]
 calc = ["inspect-ai==0.3.277", "openai==3.26.1", "PyYAML==6.0.3", "agent-client-protocol==0.12.1"]
-context = ["certifi>=2024.7.4", "context-tw @ git+https://github.com/taiwaneval/context-tw.git@40f61d78be33b7b8acae08e8479f100ef4784a22"]
+context = ["certifi>=2024.7.4", "context-tw==1.1.0"]
 all = ["taiwaneval-cli[calc,context]"]
 
 [project.scripts]
 taiwaneval = "taiwaneval_cli:main"
 
-[tool.hatch.metadata]
-allow-direct-references = true
+[project.urls]
+Repository = "https://github.com/taiwaneval/taiwaneval-cli"
+Issues = "https://github.com/taiwaneval/taiwaneval-cli/issues"
 
 [tool.hatch.build.targets.sdist]
 include = ["/taiwaneval_cli", "/tests", "/README.md", "/pyproject.toml"]
