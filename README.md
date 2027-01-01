@@ -1,28 +1,51 @@
 # TaiwanEval CLI
 
-Run the public LaborCalc-TW, AdminCalc-TW and Context-TW splits against your
-own OpenAI-compatible chat endpoint. This directory is a standalone Python
-project. Use a fresh environment so its `taiwaneval` command has no conflicts.
+[![PyPI](https://img.shields.io/pypi/v/taiwaneval-cli)](https://pypi.org/project/taiwaneval-cli/)
+[![Python versions](https://img.shields.io/badge/python-3.11%2B-blue)](https://pypi.org/project/taiwaneval-cli/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/taiwaneval/taiwaneval-cli/blob/main/LICENSE)
 
-## Install from this directory
+Run one or more public TaiwanEval datasets against an OpenAI-compatible chat
+endpoint. The CLI downloads the pinned datasets and writes a separate
+`result.json` for each one.
 
-Use Python 3.12 (tested), Git and network access to GitHub. The CLI fetches
-each public dataset at a fixed commit in a temporary directory on every run.
-The Context extra requires the context-tw 1.1.0 runner. Dataset files still
-come from the pinned public repositories. Create a clean environment first.
+| Dataset | What it tests | Scoring |
+| --- | --- | --- |
+| [LaborCalc-TW](https://github.com/taiwaneval/laborcalc-tw) | Overtime pay and annual leave under Taiwan's labor laws | Exact integer match |
+| [AdminCalc-TW](https://github.com/taiwaneval/admincalc-tw) | Business ID checksums and Minguo year conversions | Exact integer match |
+| [Context-TW](https://github.com/taiwaneval/context-tw) | Whether answers reflect Taiwan's local context | Three configured judges |
+
+## Install from PyPI
+
+Use Python 3.11 or newer (tested on 3.12) in a fresh virtual environment.
+Evaluations need Git and network access to GitHub.
 
 ```sh
-python3.12 -m venv .venv
-. .venv/bin/activate
-# Only needed before context-tw 1.1.0 is available on PyPI
-python -m pip install 'context-tw @ git+https://github.com/taiwaneval/context-tw.git@40f61d78be33b7b8acae08e8479f100ef4784a22'
-python -m pip install '.[all]'
+python -m pip install 'taiwaneval-cli[all]'
 taiwaneval eval --help
 ```
 
-Use `.[calc]` for either or both Calc datasets, `.[context]` for Context
-without Inspect AI, or `.` for argument parsing and help only.
-When upgrading, reinstall the selected extra so the runner matches the dataset revision.
+For just the two calculation datasets, install `taiwaneval-cli[calc]`.
+For Context-TW alone, install `taiwaneval-cli[context]` to skip Inspect AI.
+The base package without extras only provides argument parsing and help.
+
+## Quick start
+
+Try one LaborCalc-TW item with a local server that requires no authentication.
+Set the model ID, base URL and vendor for your server. Use `other` for an
+unlisted vendor.
+This sends a real request to the target. No judge setup is needed.
+
+```sh
+taiwaneval eval --model my-model --target-vendor other \
+  --base-url http://127.0.0.1:8000/v1 --dataset laborcalc-tw \
+  --calc-sample-id annual_leave_days/2026Q4/public/0022 \
+  --output-dir runs/quick-start
+```
+
+Check `runs/quick-start/laborcalc-tw/items.csv` for the answer and any error.
+A successful one-item check still exits with status `1` because the dataset
+is incomplete. For a full score, omit `--calc-sample-id` and choose a new
+output directory.
 
 ## Evaluate
 
@@ -156,7 +179,15 @@ arguments exit 2. Keep output private. Logs can contain prompts and responses.
 
 Scores across datasets measure different tasks.
 
-## Verify
+## Install from source and verify
+
+For development, use a fresh environment and run the following commands.
+
+```sh
+git clone https://github.com/taiwaneval/taiwaneval-cli.git
+cd taiwaneval-cli
+python -m pip install -e '.[all]'
+```
 
 Run `python -m unittest discover -s tests` for offline checks.
 Run `sh tests/extras.sh` with uv to test isolated installs. With all extras,
@@ -166,5 +197,6 @@ Its scores test plumbing only.
 
 ## License
 
-The CLI is distributed under the [MIT License](LICENSE). Each dataset and
-dependency retains its own license.
+The CLI is distributed under the
+[MIT License](https://github.com/taiwaneval/taiwaneval-cli/blob/main/LICENSE).
+Each dataset and dependency retains its own license.
