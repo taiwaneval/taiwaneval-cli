@@ -85,6 +85,64 @@ Only selected items run. Each dataset's `result.json` records its own IDs in
 `sampling.sample_ids`. Partial runs retain the full denominator and return
 status 1. Check `items.csv` for individual results.
 
+### Rerun only the failed items
+
+When some items failed, for example because the connection dropped, repeat the
+same command with a new `--output-dir` and point `--calc-resume` at the earlier one:
+
+```sh
+taiwaneval eval --model my-model --target-vendor other \
+  --base-url http://127.0.0.1:8000/v1 --api-key-env TARGET_API_KEY \
+  --dataset laborcalc-tw,admincalc-tw --output-dir runs/second \
+  --calc-resume runs/first
+```
+
+Answered items are kept, wrong answers included. The new folder holds the
+complete result. The settings must match the earlier run. A selected dataset
+without failed items is reported as an error, so list only those that need it.
+
+### Match the website's settings
+
+The reasoning models on the website are labelled `@max`: highest reasoning, no
+temperature in the request, and enough room to finish. Add `--calc-official-max`
+with the mode your endpoint understands:
+
+| Mode | Endpoint | Sent in the request |
+| --- | --- | --- |
+| `effort_max` | Takes `reasoning_effort` and accepts `max` (e.g. OpenCode) | `reasoning_effort: max` |
+| `effort_xhigh`, `effort_high` | Takes `reasoning_effort`, but this is the model's highest level | `reasoning_effort: xhigh` or `high` |
+| `max_openrouter` | OpenRouter | `reasoning.effort: max` |
+| `high_openrouter_mxfp4` | OpenRouter, GPT-OSS only | `reasoning.effort: high`, FP4 providers only |
+| `enable_dashscope` | DashScope compatible mode | `enable_thinking: true` |
+| `enable` | Chat templates with `enable_thinking` (e.g. vLLM, oMLX) | `chat_template_kwargs.enable_thinking: true` |
+
+```sh
+taiwaneval eval --model my-model --target-vendor other \
+  --base-url https://openrouter.ai/api/v1 --api-key-env TARGET_API_KEY \
+  --dataset laborcalc-tw,admincalc-tw --output-dir runs/max \
+  --calc-official-max max_openrouter
+```
+
+The option allows 65,536 output tokens and 1,800 seconds per request. For a slow
+local model, raise the time and lower the load, for example
+`--calc-timeout 7200 --calc-max-connections 4`. Some website runs on local or
+rented GPUs used `--calc-max-tokens 32768`. The CLI ignores `INSPECT_EVAL_*`
+environment variables in this mode so they cannot change the settings.
+
+The CLI never falls back to a weaker setting. If the endpoint rejects the
+request, the items fail and the endpoint's message is printed. An endpoint can
+also ignore the setting without saying so. `reasoning_observed_count` in
+`result.json` counts the answers that showed reasoning, and the CLI warns when
+there are none.
+
+Models that cannot reason on their own are labelled `@cot` on the website. Use
+`--calc-official-cot` for them. The prompt then asks for the working before the
+answer, with temperature 0 and 4,096 output tokens.
+
+Only full runs with one of these two options are comparable with the website.
+Without them, the CLI sends temperature 0, keeps the direct prompt and labels
+the run `@direct`.
+
 ### Calc thinking settings
 
 `--calc-thinking` applies to both Calc datasets and leaves Context-TW unchanged.
@@ -99,9 +157,8 @@ in each Calc `result.json`. The endpoint may ignore or reject unsupported settin
 | OpenRouter | `max_openrouter`, `disable_openrouter` |
 | OpenRouter GPT-OSS with FP4 routing and no fallback | `high_openrouter_mxfp4` |
 
-For example, to match the thinking request and output budget of the Flint 1.1
-Calc runs, add `--calc-thinking max_openrouter --calc-max-tokens 65536` to the
-command above and use the corresponding OpenRouter endpoint and model.
+These presets keep temperature 0. To compare with the website, use
+`--calc-official-max` instead. The two options cannot be combined.
 `--calc-max-tokens` limits generation independently of the thinking preset.
 The prompt still asks for a direct integer answer.
 
@@ -153,7 +210,9 @@ arguments exit 2. Keep output private. Logs can contain prompts and responses.
 
 - [LaborCalc](https://github.com/taiwaneval/laborcalc-tw/tree/878718ba7ef95f34ba9a0c1488e97d54f5f89bb9)
   and [AdminCalc](https://github.com/taiwaneval/admincalc-tw/tree/9031e750fbc850cba69622d74c70b6161c58e225)
-  use Inspect AI, direct answers, temperature zero and the requested thinking preset.
+  use Inspect AI, direct answers and the requested thinking preset. Temperature is
+  zero by default and with `--calc-official-cot`. With `--calc-official-max` it is not sent, and
+  `sampling.temperature` is `null`.
   Score is the official public split fraction from aggregate.py with logs as
   its only source. The denominator separates expected, observed, scored and
   control counts. The CLI checks terminal responses for explicit provider
