@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "taiwaneval-cli"
-version = "0.1.0"
+version = "0.1.1"
 description = "Evaluate OpenAI-compatible endpoints on public TaiwanEval datasets."
 requires-python = ">=3.11"
 readme = "README.md"
