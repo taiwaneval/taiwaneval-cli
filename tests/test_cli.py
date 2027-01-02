@@ -1,6 +1,9 @@
 import json
 import unittest
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
+from subprocess import CalledProcessError
 from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, patch
 
@@ -134,12 +137,106 @@ class CliTest(unittest.TestCase):
                 config = runner.TargetEndpointConfig.call_args.kwargs
                 self.assertEqual((config["answer_mode"], config["max_tokens"]), (mode, tokens))
 
-    def test_invalid_inference_options(self) -> None:
-        from contextlib import redirect_stderr
-        from io import StringIO
+    def calc_call(self, *flags: str) -> tuple[list[str], dict[str, str]]:
+        """Return the Inspect command and environment that a Calc run would use."""
 
+        def fetch(dataset: str, root: Path) -> None:
+            folder = root / "gold/releases/2026Q4/public"
+            folder.mkdir(parents=True)
+            (folder / "demo.manifest.json").write_text('{"family":"demo","n":1}')
+
+        with (
+            TemporaryDirectory() as tmp,
+            redirect_stderr(StringIO()),
+            patch("taiwaneval_cli.checkout", side_effect=fetch),
+            patch.dict("os.environ", {"INSPECT_EVAL_TEMPERATURE": "0.7"}),
+            patch("taiwaneval_cli.subprocess.run") as run,
+            patch("taiwaneval_cli.importlib.import_module"),
+        ):
+            run.side_effect = CalledProcessError(1, ["python", "-m"])
+            args = ["eval", "--dataset", "laborcalc-tw", "--model", "m", "--target-vendor", "other"]
+            if "--base-url" not in flags:
+                args += ["--base-url", "http://localhost/v1"]
+            self.assertEqual(main([*args, "--output-dir", tmp, *flags]), 1)
+            run.assert_called_once()
+            return run.call_args.args[0], run.call_args.kwargs["env"]
+
+    def test_calc_default_command_is_unchanged(self) -> None:
+        cmd, env = self.calc_call()
+        solver = cmd[cmd.index("--solver") + 1]
+        expected = (
+            "-m inspect_ai eval eval/tasks/rules_registry.py@rules_registry "
+            f"--solver {solver} --model openai-api/myapi/m --temperature 0 "
+            "-T release=2026Q4 -T split=public -T family=demo "
+            "-T evaluation_target=m@api@openai-compat@direct -T answer_mode=direct "
+            "-T thinking=default --log-dir eval/logs/2026Q4 --display none --timeout 180 "
+            "--no-fail-on-error --max-retries 1"
+        )
+        self.assertEqual(cmd[1:], expected.split(" "))
+        self.assertEqual(env["INSPECT_EVAL_TEMPERATURE"], "0.7")
+
+    def test_calc_official_max_command(self) -> None:
+        cases = {
+            "max_openrouter": ("max_openrouter", None),
+            "high_openrouter_mxfp4": ("high_openrouter_mxfp4", None),
+            "enable_dashscope": ("enable_dashscope", None),
+            "enable": ("enable", None),
+            "effort_max": ("default", "max"),
+            "effort_xhigh": ("default", "xhigh"),
+            "effort_high": ("default", "high"),
+        }
+        for mode, (thinking, effort) in cases.items():
+            with self.subTest(mode=mode):
+                cmd, env = self.calc_call("--calc-official-max", mode)
+                self.assertNotIn("--temperature", cmd)
+                self.assertNotIn("INSPECT_EVAL_TEMPERATURE", env)
+                self.assertIn(f"thinking={thinking}", cmd)
+                self.assertIn("evaluation_target=m@api@openai-compat@max", cmd)
+                self.assertEqual(cmd[cmd.index("--max-tokens") + 1], "65536")
+                self.assertEqual(cmd[cmd.index("--timeout") + 1], "1800")
+                self.assertIn("client_timeout=1800", cmd)
+                self.assertEqual("--reasoning-effort" in cmd, effort is not None)
+                if effort:
+                    self.assertEqual(cmd[cmd.index("--reasoning-effort") + 1], effort)
+
+    def test_calc_official_cot_command(self) -> None:
+        cmd, env = self.calc_call("--calc-official-cot")
+        self.assertNotIn("INSPECT_EVAL_TEMPERATURE", env)
+        self.assertEqual(cmd[cmd.index("--temperature") + 1], "0")
+        self.assertEqual(cmd[cmd.index("--max-tokens") + 1], "4096")
+        self.assertEqual(cmd[cmd.index("--timeout") + 1], "1800")
+        self.assertIn("answer_mode=cot", cmd)
+        self.assertIn("thinking=default", cmd)
+        self.assertIn("evaluation_target=m@api@openai-compat@cot", cmd)
+
+    def test_calc_official_max_overrides(self) -> None:
+        cmd, _ = self.calc_call(
+            *("--calc-official-max", "enable", "--calc-max-tokens", "32768"),
+            *("--calc-timeout", "7200", "--calc-max-connections", "4"),
+        )
+        self.assertEqual(cmd[cmd.index("--max-tokens") + 1], "32768")
+        self.assertEqual(cmd[cmd.index("--timeout") + 1], "7200")
+        self.assertIn("client_timeout=7200", cmd)
+        self.assertEqual(cmd[cmd.index("--max-connections") + 1], "4")
+
+    def test_opencode_session_header(self) -> None:
+        for url, present in (
+            ("https://opencode.ai/zen/v1", True),
+            ("https://notopencode.ai/v1", False),
+        ):
+            cmd, _ = self.calc_call("--calc-official-max", "effort_max", "--base-url", url)
+            self.assertEqual(any("x-opencode-session" in part for part in cmd), present)
+
+    def test_invalid_inference_options(self) -> None:
         for flags in (
             ["--calc-thinking", "unsupported"],
+            ["--calc-official-max", "disable"],
+            ["--calc-official-max", "default"],
+            ["--calc-official-max", "effort_max", "--calc-thinking", "disable"],
+            ["--calc-official-max", "effort_max", "--calc-official-cot"],
+            ["--calc-resume", "runs", "--calc-limit", "1"],
+            ["--calc-timeout", "0"],
+            ["--calc-max-connections", "0"],
             ["--context-max-tokens", "0"],
             ["--context-answer-mode", "fast"],
         ):
@@ -159,9 +256,6 @@ class CliTest(unittest.TestCase):
             self.assertNotIn("unrecognized arguments", err.getvalue())
 
     def test_calc_selection_validates_all_datasets_before_inference(self) -> None:
-        from contextlib import redirect_stderr
-        from io import StringIO
-
         def fetch(dataset: str, root: Path) -> None:
             release = "2026Q4" if dataset == "laborcalc-tw" else "admincalc-2026Q4"
             folder = root / "gold/releases" / release / "public"
